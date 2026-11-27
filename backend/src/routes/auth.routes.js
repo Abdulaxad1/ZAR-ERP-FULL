@@ -3,6 +3,7 @@ const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const slugify = require("slugify");
 const Joi = require("joi");
+const { PASSWORD_RULE, PASSWORD_MESSAGE } = require("../utils/password");
 const { sequelize, Tenant, User, Plan, Subscription } = require("../models");
 const auth = require("../middleware/auth");
 const { allow } = require("../middleware/roles");
@@ -20,7 +21,13 @@ const registerSchema = Joi.object({
   companyName: Joi.string().trim().min(2).max(160).required(),
   name: Joi.string().trim().min(2).max(140).required(),
   email: Joi.string().email().max(160).required(),
-  password: Joi.string().min(8).max(100).required(),
+  password: Joi.string().min(8).max(100).pattern(PASSWORD_RULE).required().messages({
+    "string.min": PASSWORD_MESSAGE,
+    "string.max": PASSWORD_MESSAGE,
+    "string.pattern.base": PASSWORD_MESSAGE,
+    "string.empty": PASSWORD_MESSAGE,
+    "any.required": PASSWORD_MESSAGE,
+  }),
   phone: Joi.string().allow("").max(40),
 });
 
@@ -63,9 +70,19 @@ router.post("/login", async (req, res, next) => {
     const email = String(req.body.email || "").trim().toLowerCase();
     const password = String(req.body.password || "");
     const user = await User.findOne({ where: { email }, include: [Tenant] });
-    if (!user || !user.isActive || !(await bcrypt.compare(password, user.passwordHash))) {
+
+    // Javob foydalanuvchiga bir xil ko‘rinadi (xavfsizlik uchun), sabab esa server logida chiqadi.
+    const reject = (reason) => {
+      const details = user
+        ? " | isActive=" + user.isActive + " | hash=" + (/^[$]2[aby][$]/.test(user.passwordHash || "") ? "bcrypt" : "NOT_BCRYPT")
+        : "";
+      console.warn("[login] rad etildi: " + reason + " | email=" + email + details);
       return res.status(401).json({ message: "Email yoki parol noto‘g‘ri" });
-    }
+    };
+
+    if (!user) return reject("foydalanuvchi topilmadi");
+    if (user.isActive !== true) return reject("hisob faol emas yoki isActive NULL");
+    if (!(await bcrypt.compare(password, user.passwordHash))) return reject("parol mos kelmadi");
 
     let subscription = null;
     if (user.role !== "SUPER_ADMIN") {

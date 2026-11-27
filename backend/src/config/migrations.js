@@ -25,6 +25,18 @@ async function runSafeMigrations() {
     onUpdate: "CASCADE",
     onDelete: "SET NULL",
   });
+
+  // Eski yozuvlarda isActive NULL bo‘lsa, login hisobni bloklangan deb hisoblar va
+  // "Email yoki parol noto‘g‘ri" xatosi chiqardi. Bunday hisoblarni faollashtiramiz.
+  const [activated] = await User.update({ isActive: true }, { where: { isActive: null } });
+  if (activated) console.log(`[migration] ${activated} ta foydalanuvchi isActive=NULL dan faollashtirildi`);
+
+  // Bcrypt formatiga o‘tmagan parollar login bilan ishlamaydi. Ularni ro‘yxatga olamiz.
+  const users = await User.findAll({ attributes: ["email", "passwordHash"], raw: true });
+  const legacy = users.filter((user) => !/^\$2[aby]\$/.test(user.passwordHash || "")).map((user) => user.email);
+  if (legacy.length) {
+    console.warn(`[migration] ${legacy.length} ta hisobda parol eski formatda: ${legacy.join(", ")}. backend/scripts/reset-password.js bilan tiklang.`);
+  }
 }
 
 module.exports = { runSafeMigrations };

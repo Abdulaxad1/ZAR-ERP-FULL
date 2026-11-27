@@ -8,6 +8,7 @@ const {
 const auth = require("../middleware/auth");
 const { allow, permission } = require("../middleware/roles");
 const audit = require("../utils/audit");
+const { isStrongPassword, PASSWORD_MESSAGE } = require("../utils/password");
 
 router.use(auth, (req, res, next) => {
   if (!['COMPANY_ADMIN', 'EMPLOYEE'].includes(req.user?.role) || !req.user?.tenantId) {
@@ -221,15 +222,22 @@ router.post("/employees", allow("COMPANY_ADMIN"), async (req, res, next) => {
     const email = String(req.body.email || "").trim().toLowerCase();
     const password = String(req.body.password || "");
     const permissions = Array.isArray(req.body.permissions) ? [...new Set(req.body.permissions)] : [];
-    if (name.length < 2 || name.length > 140 || !/^\S+@\S+\.\S+$/.test(email) || email.length > 160 || password.length < 8 || password.length > 100) return res.status(400).json({ message: "Ism (2–140), email va parol (8–100 belgi) qiymatlarini tekshiring" });
+    if (name.length < 2 || name.length > 140 || !/^\S+@\S+\.\S+$/.test(email) || email.length > 160 || !isStrongPassword(password)) return res.status(400).json({ message: "Ism (2–140), email va parol qiymatlarini tekshiring. " + PASSWORD_MESSAGE });
     if (permissions.some((item) => !allowedPermissions.includes(item))) return res.status(400).json({ message: "Noto‘g‘ri ruxsat tanlandi" });
     if (await User.findOne({ where: { email } })) return res.status(409).json({ message: "Bu email band" });
-    const [count, subscription] = await Promise.all([
-      User.count({ where: tenantWhere(req) }),
-      Subscription.findOne({ where: { ...tenantWhere(req), status: "ACTIVE" }, include: [Plan], order: [["endsAt", "DESC"]] }),
-    ]);
-    if (subscription?.Plan && count >= Number(subscription.Plan.maxUsers)) return res.status(403).json({ message: "Tarifdagi foydalanuvchilar limiti tugagan" });
-    const employee = await User.create({ name, email, passwordHash: await bcrypt.hash(password, 12), role: "EMPLOYEE", tenantId: req.user.tenantId, permissions });
+    // Limit tekshiruvi va yaratish bitta tranzaksiyada, tenant qatori qulflanadi:
+    // bir vaqtdagi ikki so‘rov limitdan oshib ketmaydi.
+    const employee = await sequelize.transaction(async (transaction) => {
+      await Tenant.findByPk(req.user.tenantId, { transaction, lock: transaction.LOCK.UPDATE });
+      const [count, subscription] = await Promise.all([
+        User.count({ where: tenantWhere(req), transaction }),
+        Subscription.findOne({ where: { ...tenantWhere(req), status: "ACTIVE" }, include: [Plan], order: [["endsAt", "DESC"]], transaction }),
+      ]);
+      if (subscription?.Plan && count >= Number(subscription.Plan.maxUsers)) {
+        throw Object.assign(new Error("Tarifdagi foydalanuvchilar limiti tugagan"), { status: 403 });
+      }
+      return User.create({ name, email, passwordHash: await bcrypt.hash(password, 12), role: "EMPLOYEE", tenantId: req.user.tenantId, permissions }, { transaction });
+    });
     await audit(req, "CREATE", "User", employee.id, { name, email, permissions });
     const safe = employee.toJSON(); delete safe.passwordHash;
     return res.status(201).json(safe);

@@ -44,6 +44,13 @@ module.exports = async function auth(req, res, next) {
 
     return next();
   } catch (error) {
-    return res.status(401).json({ message: "Token noto‘g‘ri yoki muddati tugagan" });
+    // Faqat token bilan bog‘liq xatolar 401 bo‘ladi. Baza yoki server xatosi 503 bo‘lib,
+    // frontend foydalanuvchini tizimdan chiqarib yubormaydi.
+    const tokenErrors = ["JsonWebTokenError", "TokenExpiredError", "NotBeforeError"];
+    if (tokenErrors.includes(error.name)) {
+      return res.status(401).json({ message: "Token noto‘g‘ri yoki muddati tugagan" });
+    }
+    console.error("[auth] server xatosi:", error.message);
+    return res.status(503).json({ message: "Serverda vaqtinchalik xatolik. Bir ozdan keyin qayta urinib ko‘ring" });
   }
 };

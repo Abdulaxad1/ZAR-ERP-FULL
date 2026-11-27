@@ -117,6 +117,7 @@ const I18N = {
     sku: "SKU kodi",
     addProduct: "Mahsulot qo‘shish",
     login: "Tizimga kirish",
+    networkError: "Serverga ulanib bo‘lmadi. Backend ishlayotganini va sayt manzili to‘g‘riligini tekshiring.",
     createCompany: "Kompaniya ochish",
     jewelryManagement: "Zargarlik biznesini boshqarish",
     companyName: "Kompaniya nomi",
@@ -388,6 +389,7 @@ const I18N = {
     sku: "Артикул SKU",
     addProduct: "Добавить товар",
     login: "Вход в систему",
+    networkError: "Не удалось подключиться к серверу. Проверьте, запущен ли backend и правильный ли адрес сайта.",
     createCompany: "Создать компанию",
     jewelryManagement: "Управление ювелирным бизнесом",
     companyName: "Название компании",
@@ -703,7 +705,12 @@ export default function App() {
         : {}),
       ...(opts.headers || {}),
     };
-    const response = await fetch(`${API}${path}`, { ...opts, headers });
+    let response;
+    try {
+      response = await fetch(`${API}${path}`, { ...opts, headers });
+    } catch (networkError) {
+      throw new Error(t("networkError"));
+    }
     const result = await response.json().catch(() => ({}));
 
     if (response.status === 401 && path !== "/auth/login") {
@@ -815,9 +822,8 @@ export default function App() {
             setLoading(true);
             const f = new FormData(e.currentTarget);
             try {
-              const response = await fetch(`${API}/auth/register`, {
+              await api("/auth/register", {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                   companyName: f.get("companyName"),
                   name: f.get("name"),
@@ -826,9 +832,6 @@ export default function App() {
                   phone: f.get("phone"),
                 }),
               });
-              const result = await response.json().catch(() => ({}));
-              if (!response.ok)
-                throw new Error(result.message || t("registrationError"));
               setRegisterMode(false);
               setError(t("registrationSuccess"));
             } catch (x) {

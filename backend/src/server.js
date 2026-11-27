@@ -38,24 +38,55 @@ const allowedOrigins = String(
   process.env.CLIENT_ORIGIN || "http://localhost:5173"
 ).split(",").map(x => x.trim()).filter(Boolean);
 
-app.use(cors({ origin: allowedOrigins }));
+// Lokal ishlab chiqishda localhost va 127.0.0.1 ikkalasi ham ruxsat etiladi.
+if (process.env.NODE_ENV !== "production") {
+  allowedOrigins.push("http://localhost:5173", "http://127.0.0.1:5173");
+}
+const originSet = new Set(allowedOrigins);
+
+app.use(cors({
+  origin(origin, callback) {
+    // Brauzer bo‘lmagan so‘rovlar (origin yo‘q) ruxsat etiladi.
+    if (!origin || originSet.has(origin)) return callback(null, true);
+    console.warn("[cors] ruxsat berilmagan origin: " + origin + " (CLIENT_ORIGIN ga qo‘shing)");
+    return callback(null, false);
+  },
+}));
 app.use(express.json({ limit: "1mb" }));
 app.use(express.urlencoded({ extended: false, limit: "1mb" }));
 
+// Umumiy cheklov: barcha API so‘rovlari uchun (brute-force va spamga qarshi).
+app.use("/api", rateLimit({
+  windowMs: 60 * 1000,
+  max: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: "So‘rovlar soni chegaradan oshdi. Bir daqiqa kutib qayta urinib ko‘ring" }
+}));
+
+// Login va ro‘yxatdan o‘tish uchun qattiqroq cheklov.
 app.use(
   "/api/auth",
   rateLimit({
     windowMs: 15 * 60 * 1000,
     max: 60,
     standardHeaders: true,
-    legacyHeaders: false
+    legacyHeaders: false,
+    message: { message: "Juda ko‘p urinish. 15 daqiqadan keyin qayta urinib ko‘ring" }
   }),
   authRoutes
 );
 
-app.get("/api/health", (req, res) => {
-  res.json({
-    status: "ok",
+app.get("/api/health", async (req, res) => {
+  let db = "ok";
+  try {
+    await sequelize.authenticate();
+  } catch (error) {
+    db = "error";
+  }
+  res.status(db === "ok" ? 200 : 503).json({
+    status: db === "ok" ? "ok" : "degraded",
+    db,
     service: "ZAR ERP",
     timestamp: new Date().toISOString()
   });
@@ -96,13 +127,26 @@ app.use((error, req, res, next) => {
   });
 });
 
+async function connectDatabase(attempts = 5) {
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      await sequelize.authenticate();
+      return;
+    } catch (error) {
+      console.error(`[db] ulanish urinishi ${attempt}/${attempts} muvaffaqiyatsiz: ${error.message}`);
+      if (attempt === attempts) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 3000 * attempt));
+    }
+  }
+}
+
 (async () => {
   try {
     if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
       throw new Error("JWT_SECRET kamida 32 belgidan iborat bo‘lishi kerak");
     }
 
-    await sequelize.authenticate();
+    await connectDatabase();
     await sequelize.sync();
     await runSafeMigrations();
     await seed();
