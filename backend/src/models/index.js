@@ -169,6 +169,16 @@ AuditLog.belongsTo(Tenant, { foreignKey: "tenantId" });
 User.hasMany(AuditLog, { foreignKey: "userId" });
 AuditLog.belongsTo(User, { foreignKey: "userId" });
 
+const MetalPrice = sequelize.define("MetalPrice", {
+  id: { ...uuid },
+  date: { type: DataTypes.DATEONLY, allowNull: false },
+  metal: { type: DataTypes.ENUM("gold", "silver", "platinum"), allowNull: false },
+  purity: { type: DataTypes.INTEGER, allowNull: false },
+  pricePerGram: { type: DataTypes.DECIMAL(14, 2), allowNull: false },
+});
+Tenant.hasMany(MetalPrice, { foreignKey: "tenantId" });
+MetalPrice.belongsTo(Tenant, { foreignKey: "tenantId" });
+
 module.exports = {
   sequelize,
   Tenant,
@@ -180,6 +190,7 @@ module.exports = {
   Sale,
   SaleItem,
   MetalBatch,
+  MetalPrice,
   WorkshopOrder,
   Customer,
   Expense,

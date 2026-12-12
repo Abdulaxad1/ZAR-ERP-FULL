@@ -118,6 +118,9 @@ const I18N = {
     addProduct: "Mahsulot qo‘shish",
     login: "Tizimga kirish",
     networkError: "Serverga ulanib bo‘lmadi. Backend ishlayotganini va sayt manzili to‘g‘riligini tekshiring.",
+    metalPrices: "Kunlik metall narxi",
+    metalPricesDescription: "Oltin va kumush narxini sana, metall va proba bo‘yicha gramm narxida kiriting.",
+    pricePerGram: "1 gramm narxi (so‘m)",
     createCompany: "Kompaniya ochish",
     jewelryManagement: "Zargarlik biznesini boshqarish",
     companyName: "Kompaniya nomi",
@@ -390,6 +393,9 @@ const I18N = {
     addProduct: "Добавить товар",
     login: "Вход в систему",
     networkError: "Не удалось подключиться к серверу. Проверьте, запущен ли backend и правильный ли адрес сайта.",
+    metalPrices: "Ежедневная цена металла",
+    metalPricesDescription: "Введите цену грамма золота и серебра по дате, металлу и пробе.",
+    pricePerGram: "Цена за грамм (сум)",
     createCompany: "Создать компанию",
     jewelryManagement: "Управление ювелирным бизнесом",
     companyName: "Название компании",
@@ -802,6 +808,7 @@ export default function App() {
           setData(await api("/audit-logs"));
         else if (page === "notifications") setData(await api("/notifications"));
         else if (page === "metal") setData(await api("/metal-batches"));
+        else if (page === "metal-prices") setData(await api("/metal-prices"));
         else if (page === "workshop") setData(await api("/workshop/orders"));
       }
       setError("");
@@ -962,6 +969,7 @@ export default function App() {
           ["employees", t("employees"), Users],
           ["expenses", t("expenses"), Banknote],
           ["metal", t("metal"), Scale],
+          ["metal-prices", t("metalPrices"), Gem],
           ["workshop", t("workshop"), Hammer],
           ["notifications", t("notifications"), Bell],
           ["audit", t("audit"), FileClock],
@@ -1225,6 +1233,15 @@ export default function App() {
           {!superAdmin && (page === "metal" || page === "workshop") && (
             <Workshop
               page={page}
+              rows={Array.isArray(data) ? data : []}
+              api={api}
+              reload={load}
+              lang={lang}
+              user={user}
+            />
+          )}
+          {!superAdmin && page === "metal-prices" && (
+            <MetalPrices
               rows={Array.isArray(data) ? data : []}
               api={api}
               reload={load}
@@ -1727,6 +1744,138 @@ function Notifications({ rows, api, reload, lang }) {
           )}
         </article>
       ))}
+    </div>
+  );
+}
+
+function MetalPrices({ rows, api, reload, lang, user }) {
+  const t = (key) => tr(lang, key);
+  const isAdmin = user?.role === "COMPANY_ADMIN";
+  const [date, setDate] = useState(
+    () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10),
+  );
+  const [metal, setMetal] = useState("gold");
+  const [purity, setPurity] = useState(585);
+  const [price, setPrice] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  async function save(event) {
+    event.preventDefault();
+    setSaving(true);
+    setError("");
+    try {
+      await api("/metal-prices", {
+        method: "POST",
+        body: JSON.stringify({
+          date,
+          metal,
+          purity: Number(purity),
+          pricePerGram: Number(price),
+        }),
+      });
+      setPrice("");
+      await reload();
+    } catch (x) {
+      setError(x.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function remove(id) {
+    if (!window.confirm(t("delete") + "?")) return;
+    try {
+      await api(`/metal-prices/${id}`, { method: "DELETE" });
+      await reload();
+    } catch (x) {
+      setError(x.message);
+    }
+  }
+
+  return (
+    <div className="panel">
+      <div className="panel-title">
+        <div>
+          <h3>{t("metalPrices")}</h3>
+          <p>{t("metalPricesDescription")}</p>
+        </div>
+        <span className="live">{rows.length}</span>
+      </div>
+      {isAdmin && (
+        <form className="erp-form-grid" onSubmit={save}>
+          <label>
+            {t("columnDate")}
+            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
+          </label>
+          <label>
+            {t("metal")}
+            <select value={metal} onChange={(e) => setMetal(e.target.value)}>
+              <option value="gold">{t("gold")}</option>
+              <option value="silver">{t("silver")}</option>
+              <option value="platinum">{t("platinum")}</option>
+            </select>
+          </label>
+          <label>
+            {t("purity")}
+            <input
+              type="number"
+              min="1"
+              max="999"
+              value={purity}
+              onChange={(e) => setPurity(e.target.value)}
+              required
+            />
+          </label>
+          <label>
+            {t("pricePerGram")}
+            <input
+              type="number"
+              min="1"
+              step="0.01"
+              value={price}
+              onChange={(e) => setPrice(e.target.value)}
+              required
+            />
+          </label>
+          <div className="erp-form-actions">
+            <button className="gold-btn" disabled={saving}>
+              {t("save")}
+            </button>
+          </div>
+        </form>
+      )}
+      {error && <div className="error banner">{error}</div>}
+      <div className="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>{t("columnDate")}</th>
+              <th>{t("columnMetal")}</th>
+              <th>{t("columnPurity")}</th>
+              <th>{t("pricePerGram")}</th>
+              {isAdmin && <th></th>}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.id}>
+                <td>{row.date}</td>
+                <td>{t(row.metal)}</td>
+                <td>{row.purity}</td>
+                <td>{Number(row.pricePerGram).toLocaleString()}</td>
+                {isAdmin && (
+                  <td>
+                    <button className="danger" onClick={() => remove(row.id)}>
+                      {t("delete")}
+                    </button>
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

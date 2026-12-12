@@ -12,6 +12,7 @@ const authRoutes = require("./routes/auth.routes");
 const adminRoutes = require("./routes/admin.routes");
 const businessRoutes = require("./routes/business.routes");
 const workshopRoutes = require("./routes/workshop.routes");
+const metalPriceRoutes = require("./routes/metal-price.routes");
 const { seed } = require("./seed");
 const { runSafeMigrations } = require("./config/migrations");
 const { startSubscriptionJob } = require("./jobs/subscription.job");
@@ -95,6 +96,7 @@ app.get("/api/health", async (req, res) => {
 app.use("/api/super-admin", adminRoutes);
 app.use("/api", businessRoutes);
 app.use("/api", workshopRoutes);
+app.use("/api", metalPriceRoutes);
 
 app.use((req, res) =>
   res.status(404).json({
